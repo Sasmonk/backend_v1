@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IoT Supply Chain Backend Playground</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      margin: 0;
+      padding: 0;
+      background: #f7f8fa;
+      color: #222;
+    }
+    header {
+      background: #1f2937;
+      color: #fff;
+      padding: 16px 24px;
+    }
+    main {
+      padding: 24px;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+      gap: 24px;
+    }
+    section {
+      background: #fff;
+      border-radius: 8px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.08);
+      padding: 20px;
+    }
+    h2 {
+      margin-top: 0;
+      font-size: 1.2rem;
+      color: #0f172a;
+    }
+    label {
+      display: block;
+      margin: 12px 0 4px;
+      font-weight: 600;
+    }
+    input, textarea, select {
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px solid #cbd5f5;
+      border-radius: 6px;
+      font-size: 0.95rem;
+      box-sizing: border-box;
+    }
+    textarea {
+      min-height: 90px;
+      resize: vertical;
+    }
+    button {
+      margin-top: 14px;
+      padding: 10px 14px;
+      border: none;
+      border-radius: 6px;
+      background: #2563eb;
+      color: #fff;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover {
+      background: #1d4ed8;
+    }
+    pre.output {
+      background: #0f172a;
+      color: #e2e8f0;
+      padding: 14px;
+      border-radius: 6px;
+      max-height: 280px;
+      overflow: auto;
+      font-size: 0.9rem;
+    }
+    .small {
+      font-size: 0.85rem;
+      color: #475569;
+    }
+    .two-column {
+      display: grid;
+      gap: 12px;
+      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    }
+    .flex-row {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>IoT Supply Chain Backend Playground</h1>
+    <p class="small">Use this lightweight frontend to call backend APIs quickly while the full UI is in progress.</p>
+  </header>
+
+  <main>
+    <section>
+      <h2>1. Backend Health</h2>
+      <label>Base URL</label>
+      <input id="baseUrl" value="http://localhost:5000" />
+      <button id="btnHealth">Check /health</button>
+      <pre class="output" id="outHealth">Click "Check /health" to see the response.</pre>
+    </section>
+
+    <section>
+      <h2>2. Orders</h2>
+      <div class="flex-row">
+        <button id="btnListOrders">List Orders</button>
+        <button id="btnLastOrder">Load Latest Order Details</button>
+      </div>
+      <pre class="output" id="outOrders">Order list / details will appear here.</pre>
+    </section>
+
+    <section>
+      <h2>3. Create Order</h2>
+      <p class="small">Provide existing Factory / Customer IDs (grab from a seeded order via the buttons above).</p>
+      <label>Factory ID</label>
+      <input id="createFactoryId" placeholder="Factory ObjectId" />
+      <label>Customer ID</label>
+      <input id="createCustomerId" placeholder="Customer ObjectId" />
+      <label>Truck ID</label>
+      <input id="createTruckId" placeholder="TRK-001" />
+      <label>Items JSON</label>
+      <textarea id="createItems">[
+  {
+    "productId": "PROD-001",
+    "productName": "Laptop",
+    "rfidTag": "RFID-A1B2C3",
+    "quantity": 1,
+    "category": "Electronics"
+  }
+]</textarea>
+      <button id="btnCreateOrder">Create Order</button>
+      <pre class="output" id="outCreate">Creation response will appear here.</pre>
+    </section>
+
+    <section>
+      <h2>4. Tracking</h2>
+      <label>Order ID</label>
+      <input id="trackOrderId" placeholder="ORD-..." />
+      <label>Truck ID</label>
+      <input id="trackTruckId" placeholder="TRK-001" />
+      <div class="two-column">
+        <div>
+          <label>Latitude</label>
+          <input id="trackLat" value="19.0760" />
+        </div>
+        <div>
+          <label>Longitude</label>
+          <input id="trackLng" value="72.8777" />
+        </div>
+      </div>
+      <div class="two-column">
+        <div>
+          <label>Speed (km/h)</label>
+          <input id="trackSpeed" value="45" />
+        </div>
+        <div>
+          <label>Battery (%)</label>
+          <input id="trackBattery" value="85" />
+        </div>
+      </div>
+      <button id="btnSendTracking">Send Tracking Update</button>
+      <div class="flex-row">
+        <button id="btnTrackingLatest">Get Latest</button>
+        <button id="btnTrackingHistory">History</button>
+        <button id="btnTrackingRoute">Route</button>
+        <button id="btnTrackingETA">ETA</button>
+      </div>
+      <pre class="output" id="outTracking">Tracking responses will appear here.</pre>
+    </section>
+
+    <section>
+      <h2>5. Verification</h2>
+      <label>Order ID</label>
+      <input id="verOrderId" placeholder="ORD-..." />
+      <label>Verifier Name</label>
+      <input id="verVerifiedBy" value="Demo User" />
+      <div class="flex-row">
+        <button id="btnVerStart">Start Verification</button>
+        <button id="btnVerDetails">Get Status</button>
+      </div>
+      <hr />
+      <label>RFID Tag to Scan</label>
+      <input id="verScanTag" placeholder="RFID-..." />
+      <div class="two-column">
+        <div>
+          <label>Latitude</label>
+          <input id="verLat" value="17.3850" />
+        </div>
+        <div>
+          <label>Longitude</label>
+          <input id="verLng" value="78.4867" />
+        </div>
+      </div>
+      <button id="btnVerScan">Scan Tag</button>
+      <hr />
+      <label>Completion Notes</label>
+      <input id="verNotes" value="All items received" />
+      <div class="flex-row">
+        <button id="btnVerComplete">Complete Verification</button>
+        <button id="btnVerReportMissing">Report Missing Items</button>
+      </div>
+      <pre class="output" id="outVerification">Verification responses will appear here.</pre>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,196 @@
+### IoT Supply Chain Tracking System - API Tests
+### Use with REST Client extension in VS Code
+
+@baseUrl = http://localhost:5000
+@orderId = ORD-20241107-001
+@authEmail = playground.user{{$randomInt}}@example.com
+
+### ============================================
+### AUTHENTICATION
+### ============================================
+
+### Signup
+POST {{baseUrl}}/api/auth/signup
+Content-Type: application/json
+
+{
+  "name": "Playground User",
+  "email": "{{authEmail}}",
+  "password": "Password123!",
+  "role": "customer"
+}
+
+### Login
+POST {{baseUrl}}/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "{{authEmail}}",
+  "password": "Password123!"
+}
+
+### Health Check
+GET {{baseUrl}}/health
+
+### ============================================
+### ORDER MANAGEMENT
+### ============================================
+
+### Get All Orders
+GET {{baseUrl}}/api/orders
+
+### Get Orders with Filters
+GET {{baseUrl}}/api/orders?status=in_transit&page=1&limit=10
+
+### Create New Order
+POST {{baseUrl}}/api/orders/create
+Content-Type: application/json
+
+{
+  "factoryId": "673c7a1b2e4f5d6a8b9c0123",
+  "customerId": "673c7a1b2e4f5d6a8b9c0456",
+  "items": [
+    {
+      "productId": "PROD-001",
+      "productName": "Laptop",
+      "rfidTag": "RFID-A1B2C3",
+      "quantity": 1,
+      "category": "Electronics"
+    },
+    {
+      "productId": "PROD-002",
+      "productName": "Mouse",
+      "rfidTag": "RFID-D4E5F6",
+      "quantity": 1,
+      "category": "Electronics"
+    }
+  ],
+  "truckId": "TRK-001",
+  "estimatedDelivery": "2025-11-08T18:00:00Z"
+}
+
+### Get Order by ID
+GET {{baseUrl}}/api/orders/{{orderId}}
+
+### Update Order Status
+PATCH {{baseUrl}}/api/orders/{{orderId}}/status
+Content-Type: application/json
+
+{
+  "status": "dispatched",
+  "notes": "Order dispatched from factory"
+}
+
+### Get Order History
+GET {{baseUrl}}/api/orders/{{orderId}}/history
+
+### Cancel Order
+DELETE {{baseUrl}}/api/orders/{{orderId}}
+
+### ============================================
+### GPS TRACKING
+### ============================================
+
+### Update GPS Location
+POST {{baseUrl}}/api/tracking/update
+Content-Type: application/json
+
+{
+  "orderId": "{{orderId}}",
+  "truckId": "TRK-001",
+  "latitude": 19.0760,
+  "longitude": 72.8777,
+  "speed": 50,
+  "heading": 90,
+  "accuracy": 10,
+  "batteryLevel": 85,
+  "timestamp": "2025-11-07T10:30:00Z",
+  "status": "active"
+}
+
+### Get Latest Location
+GET {{baseUrl}}/api/tracking/{{orderId}}/latest
+
+### Get Tracking History
+GET {{baseUrl}}/api/tracking/{{orderId}}/history
+
+### Get Tracking History with Date Range
+GET {{baseUrl}}/api/tracking/{{orderId}}/history?startDate=2025-11-07T00:00:00Z&limit=50
+
+### Get Route (GeoJSON LineString)
+GET {{baseUrl}}/api/tracking/{{orderId}}/route
+
+### Get Truck Orders
+GET {{baseUrl}}/api/tracking/truck/TRK-001
+
+### Calculate ETA
+POST {{baseUrl}}/api/tracking/{{orderId}}/eta
+
+### Get Active Shipments
+GET {{baseUrl}}/api/tracking/active
+
+### ============================================
+### RFID VERIFICATION
+### ============================================
+
+### Start Verification
+POST {{baseUrl}}/api/verification/start
+Content-Type: application/json
+
+{
+  "orderId": "{{orderId}}",
+  "verifiedBy": "Customer Representative"
+}
+
+### Scan RFID Tag
+POST {{baseUrl}}/api/verification/scan
+Content-Type: application/json
+
+{
+  "orderId": "{{orderId}}",
+  "rfidTag": "RFID-A1B2C3",
+  "latitude": 17.3850,
+  "longitude": 78.4867
+}
+
+### Complete Verification
+POST {{baseUrl}}/api/verification/complete
+Content-Type: application/json
+
+{
+  "orderId": "{{orderId}}",
+  "notes": "All items verified successfully"
+}
+
+### Get Verification Status
+GET {{baseUrl}}/api/verification/{{orderId}}
+
+### Report Missing Items
+POST {{baseUrl}}/api/verification/{{orderId}}/report-missing
+Content-Type: application/json
+
+{
+  "missingItems": [
+    {
+      "productId": "PROD-001",
+      "productName": "Laptop",
+      "rfidTag": "RFID-A1B2C3",
+      "quantity": 1
+    }
+  ],
+  "notes": "Item missing from delivery",
+  "reportedBy": "Customer"
+}
+
+### Get Factory Disputes
+GET {{baseUrl}}/api/verification/factory/673c7a1b2e4f5d6a8b9c0123/disputes
+
+### Resolve Dispute
+PATCH {{baseUrl}}/api/verification/VERIFICATION_ID/resolve
+Content-Type: application/json
+
+{
+  "resolution": "Item will be shipped separately",
+  "notes": "Dispute resolved"
+}
+

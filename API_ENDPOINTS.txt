@@ -1,0 +1,791 @@
+================================================================================
+IoT SUPPLY CHAIN TRACKING SYSTEM - API ENDPOINTS DOCUMENTATION
+================================================================================
+
+Base URL: http://localhost:5000
+All endpoints return JSON responses
+
+================================================================================
+AUTHENTICATION ENDPOINTS
+================================================================================
+
+POST /api/auth/signup
+---------------------
+Description: Register a new user.
+Request Body:
+{
+  "name": "Factory Manager",
+  "email": "manager@example.com",
+  "password": "StrongPassword123",
+  "role": "factory" // optional, defaults to "customer"
+}
+Response: 201 Created
+{
+  "success": true,
+  "message": "Signup successful",
+  "data": {
+    "user": {
+      "_id": "...",
+      "name": "Factory Manager",
+      "email": "manager@example.com",
+      "role": "factory",
+      "createdAt": "...",
+      "updatedAt": "..."
+    },
+    "token": "<JWT token>"
+  }
+}
+Notes:
+- `email` must be unique
+- `password` is hashed before storing
+- Token expires in 7 days
+
+POST /api/auth/login
+--------------------
+Description: Authenticate an existing user.
+Request Body:
+{
+  "email": "manager@example.com",
+  "password": "StrongPassword123"
+}
+Response: 200 OK
+{
+  "success": true,
+  "message": "Login successful",
+  "data": {
+    "user": { ... },
+    "token": "<JWT token>"
+  }
+}
+Notes:
+- Returns 401 for invalid credentials
+- Use `Authorization: Bearer <token>` for protected endpoints
+
+GET /api/auth/me
+----------------
+Description: Get the authenticated user's profile.
+Headers: `Authorization: Bearer <token>`
+Response: 200 OK
+{
+  "success": true,
+  "message": "Profile fetched",
+  "data": {
+    "user": { ... }
+  }
+}
+Notes:
+- Returns 401 if token missing or invalid
+- Use this to keep frontend session in sync
+
+================================================================================
+HEALTH CHECK
+================================================================================
+
+GET /health
+-----------
+Description: Check if server is running
+Response: 200 OK
+{
+  "success": true,
+  "message": "Server is running",
+  "timestamp": "2025-11-07T10:30:00.000Z"
+}
+
+================================================================================
+ORDER MANAGEMENT ENDPOINTS
+================================================================================
+
+POST /api/orders/create
+-----------------------
+Description: Create a new order
+Request Body:
+{
+  "factoryId": "ObjectId or String",
+  "customerId": "ObjectId or String",
+  "items": [
+    {
+      "productId": "PROD-001",
+      "productName": "Laptop",
+      "rfidTag": "RFID-A1B2C3",
+      "quantity": 1,
+      "category": "Electronics"
+    }
+  ],
+  "truckId": "TRK-001",
+  "estimatedDelivery": "2025-11-08T18:00:00Z"
+}
+Response: 201 Created
+{
+  "success": true,
+  "message": "Order created successfully",
+  "data": {
+    "orderId": "ORD-20251107-001",
+    "factoryId": "...",
+    "customerId": "...",
+    "items": [...],
+    "status": "created",
+    "totalItems": 1,
+    ...
+  }
+}
+Notes:
+- All RFID tags must be unique within the order
+- Order ID is auto-generated (ORD-YYYYMMDD-XXX)
+- Emits Socket.io event: 'order:created'
+
+
+GET /api/orders
+---------------
+Description: Get all orders with filtering and pagination
+Query Parameters:
+- status: Filter by status (created, dispatched, in_transit, delivered, verified, completed, disputed)
+- factoryId: Filter by factory ID
+- customerId: Filter by customer ID
+- startDate: Start date filter (ISO format)
+- endDate: End date filter (ISO format)
+- page: Page number (default: 1)
+- limit: Items per page (default: 20)
+
+Example: GET /api/orders?status=in_transit&page=1&limit=10
+
+Response: 200 OK
+{
+  "success": true,
+  "message": "Orders retrieved successfully",
+  "data": [...],
+  "pagination": {
+    "page": 1,
+    "limit": 20,
+    "total": 10,
+    "totalPages": 1,
+    "hasNextPage": false,
+    "hasPrevPage": false
+  }
+}
+
+
+GET /api/orders/:orderId
+------------------------
+Description: Get single order by ID with full details
+Parameters:
+- orderId: Order ID (e.g., "ORD-20251107-001")
+
+Response: 200 OK
+{
+  "success": true,
+  "message": "Order retrieved successfully",
+  "data": {
+    "orderId": "ORD-20251107-001",
+    "factoryId": {...},
+    "customerId": {...},
+    "items": [...],
+    "status": "in_transit",
+    "latestLocation": {...},
+    "verification": {...},
+    ...
+  }
+}
+Notes:
+- Includes latest tracking location
+- Includes verification status if available
+
+
+PATCH /api/orders/:orderId/status
+----------------------------------
+Description: Update order status
+Parameters:
+- orderId: Order ID
+
+Request Body:
+{
+  "status": "dispatched",
+  "notes": "Order dispatched from factory"
+}
+
+Valid Status Values:
+- created
+- dispatched
+- in_transit
+- delivered
+- verified
+- completed
+- disputed
+- cancelled
+
+Response: 200 OK
+{
+  "success": true,
+  "message": "Order status updated successfully",
+  "data": {...}
+}
+Notes:
+- Automatically sets timestamps (dispatchedAt, deliveredAt, verifiedAt)
+- Emits Socket.io event: 'order:status_updated'
+
+
+DELETE /api/orders/:orderId
+---------------------------
+Description: Cancel order (soft delete)
+Parameters:
+- orderId: Order ID
+
+Response: 200 OK
+{
+  "success": true,
+  "message": "Order cancelled successfully"
+}
+Notes:
+- Only allows cancellation if status is 'created'
+- Sets status to 'cancelled'
+
+
+GET /api/orders/:orderId/history
+---------------------------------
+Description: Get complete order history
+Parameters:
+- orderId: Order ID
+
+Response: 200 OK
+{
+  "success": true,
+  "message": "Order history retrieved successfully",
+  "data": {
+    "order": {...},
+    "tracking": [...],
+    "verification": {...}
+  }
+}
+Notes:
+- Includes all tracking history
+- Includes verification history
+
+================================================================================
+GPS TRACKING ENDPOINTS
+================================================================================
+
+POST /api/tracking/update
+--------------------------
+Description: Update GPS location for an order
+Request Body:
+{
+  "orderId": "ORD-20251107-001",
+  "truckId": "TRK-001",
+  "latitude": 19.0760,
+  "longitude": 72.8777,
+  "speed": 50,
+  "heading": 90,
+  "accuracy": 10,
+  "batteryLevel": 85,
+  "timestamp": "2025-11-07T10:30:00Z",
+  "status": "active"
+}
+
+Required Fields:
+- orderId
+- truckId
+- latitude (-90 to 90)
+- longitude (-180 to 180)
+
+Optional Fields:
+- speed (km/h)
+- heading (0-360 degrees)
+- accuracy (meters)
+- batteryLevel (0-100%)
+- timestamp (defaults to current time)
+- status (active, idle, stopped)
+
+Response: 201 Created
+{
+  "success": true,
+  "message": "Location updated successfully",
+  "data": {
+    "latitude": 19.0760,
+    "longitude": 72.8777,
+    "distanceFromPrevious": 1.5,
+    ...
+  }
+}
+Notes:
+- Automatically updates order status to 'in_transit' if currently 'dispatched'
+- Calculates distance from previous location
+- Emits Socket.io event: 'tracking:location_updated'
+- Rate limit: 1000 requests per 15 minutes
+
+
+GET /api/tracking/:orderId/latest
+----------------------------------
+Description: Get most recent location for an order
+Parameters:
+- orderId: Order ID
+
+Response: 200 OK
+{
+  "success": true,
+  "message": "Latest location retrieved successfully",
+  "data": {
+    "latitude": 19.0760,
+    "longitude": 72.8777,
+    "speed": 50,
+    "timestamp": "2025-11-07T10:30:00Z",
+    ...
+  }
+}
+
+Response: 404 Not Found (if no tracking data)
+{
+  "success": false,
+  "message": "No tracking data found for this order"
+}
+
+
+GET /api/tracking/:orderId/history
+-----------------------------------
+Description: Get tracking history for an order
+Parameters:
+- orderId: Order ID
+
+Query Parameters:
+- startDate: Start date filter (ISO format)
+- endDate: End date filter (ISO format)
+- limit: Max records (default: 100)
+
+Example: GET /api/tracking/ORD-20251107-001/history?limit=50
+
+Response: 200 OK
+{
+  "success": true,
+  "message": "Tracking history retrieved successfully",
+  "data": [
+    {
+      "latitude": 19.0760,
+      "longitude": 72.8777,
+      "speed": 50,
+      "timestamp": "2025-11-07T10:30:00Z",
+      ...
+    },
+    ...
+  ]
+}
+Notes:
+- Sorted by timestamp descending (newest first)
+
+
+GET /api/tracking/:orderId/route
+---------------------------------
+Description: Get complete route as GeoJSON LineString for map display
+Parameters:
+- orderId: Order ID
+
+Response: 200 OK
+{
+  "success": true,
+  "message": "Route retrieved successfully",
+  "data": {
+    "type": "LineString",
+    "coordinates": [
+      [72.8777, 19.0760],
+      [72.8780, 19.0765],
+      ...
+    ]
+  }
+}
+Notes:
+- Format: [longitude, latitude] pairs
+- Ready for use with mapping libraries (Leaflet, Google Maps, etc.)
+
+Response: 404 Not Found (if no route data)
+{
+  "success": false,
+  "message": "No route data found"
+}
+
+
+GET /api/tracking/truck/:truckId
+---------------------------------
+Description: Get all active orders for a specific truck
+Parameters:
+- truckId: Truck ID (e.g., "TRK-001")
+
+Response: 200 OK
+{
+  "success": true,
+  "message": "Truck orders retrieved successfully",
+  "data": {
+    "truck": "TRK-001",
+    "orders": [
+      {
+        "orderId": "ORD-20251107-001",
+        "latestLocation": {...},
+        ...
+      }
+    ]
+  }
+}
+
+
+POST /api/tracking/:orderId/eta
+-------------------------------
+Description: Calculate Estimated Time of Arrival
+Parameters:
+- orderId: Order ID
+
+Response: 200 OK
+{
+  "success": true,
+  "message": "ETA calculated successfully",
+  "data": {
+    "eta": 45,
+    "distance": 37.5,
+    "duration": 45,
+    "averageSpeed": 50,
+    "currentLocation": {
+      "lat": 19.0760,
+      "lng": 72.8777
+    },
+    "destination": {
+      "lat": 17.3850,
+      "lng": 78.4867
+    }
+  }
+}
+Notes:
+- ETA in minutes
+- Distance in kilometers
+- Uses Haversine formula for distance calculation
+- Uses average speed from recent tracking data
+
+
+GET /api/tracking/active
+-------------------------
+Description: Get all currently active shipments with latest locations
+Response: 200 OK
+{
+  "success": true,
+  "message": "Active shipments retrieved successfully",
+  "data": [
+    {
+      "orderId": "ORD-20251107-001",
+      "order": {...},
+      "latestLocation": {...}
+    },
+    ...
+  ]
+}
+Notes:
+- Returns orders with status 'dispatched' or 'in_transit'
+- Includes latest GPS location for each
+- Useful for map overview showing all trucks
+
+================================================================================
+RFID VERIFICATION ENDPOINTS
+================================================================================
+
+POST /api/verification/start
+-----------------------------
+Description: Start verification process for an order
+Request Body:
+{
+  "orderId": "ORD-20251107-001",
+  "verifiedBy": "Customer Representative"
+}
+
+Required Fields:
+- orderId
+- verifiedBy
+
+Response: 201 Created
+{
+  "success": true,
+  "message": "Verification started successfully",
+  "data": {
+    "orderId": "...",
+    "expectedItems": [...],
+    "verificationStatus": "in_progress",
+    "startedAt": "2025-11-07T10:30:00Z",
+    ...
+  }
+}
+Notes:
+- Creates verification record
+- Copies expected items from order
+- Updates order status to 'delivered'
+- Emits Socket.io event: 'verification:started'
+- Rate limit: 500 requests per 15 minutes
+
+
+POST /api/verification/scan
+----------------------------
+Description: Scan an RFID tag during verification
+Request Body:
+{
+  "orderId": "ORD-20251107-001",
+  "rfidTag": "RFID-A1B2C3",
+  "latitude": 17.3850,
+  "longitude": 78.4867
+}
+
+Required Fields:
+- orderId
+- rfidTag
+
+Optional Fields:
+- latitude
+- longitude
+
+Response: 200 OK
+{
+  "success": true,
+  "message": "Item scanned successfully",
+  "data": {
+    "scannedItem": {
+      "rfidTag": "RFID-A1B2C3",
+      "productId": "PROD-001",
+      "productName": "Laptop",
+      "isExpected": true
+    },
+    "progress": {
+      "scanned": 3,
+      "total": 5,
+      "percentage": 60
+    }
+  }
+}
+Notes:
+- Prevents duplicate scans
+- Checks if RFID tag is in expected items
+- Tracks progress in real-time
+- Emits Socket.io event: 'verification:item_scanned'
+- If RFID not in order, adds to extraItems array
+
+
+POST /api/verification/complete
+---------------------------------
+Description: Complete verification and calculate missing/extra items
+Request Body:
+{
+  "orderId": "ORD-20251107-001",
+  "notes": "All items verified successfully"
+}
+
+Required Fields:
+- orderId
+
+Optional Fields:
+- notes
+
+Response: 200 OK
+{
+  "success": true,
+  "message": "Verification completed successfully",
+  "data": {
+    "verification": {...},
+    "missingItems": [],
+    "extraItems": []
+  }
+}
+Notes:
+- Calculates missing items (expected but not scanned)
+- Calculates extra items (scanned but not in order)
+- Updates order status:
+  * 'completed' if no missing items
+  * 'disputed' if missing items exist
+- Emits Socket.io event: 'verification:completed'
+- Notifies factory if missing items found
+
+
+GET /api/verification/:orderId
+------------------------------
+Description: Get verification details for an order
+Parameters:
+- orderId: Order ID
+
+Response: 200 OK
+{
+  "success": true,
+  "message": "Verification retrieved successfully",
+  "data": {
+    "orderId": "...",
+    "scannedItems": [...],
+    "expectedItems": [...],
+    "missingItems": [...],
+    "extraItems": [...],
+    "verificationStatus": "completed",
+    "progress": {
+      "scanned": 5,
+      "total": 5,
+      "percentage": 100
+    },
+    ...
+  }
+}
+
+
+POST /api/verification/:orderId/report-missing
+-----------------------------------------------
+Description: Report missing items to factory
+Parameters:
+- orderId: Order ID
+
+Request Body:
+{
+  "missingItems": [
+    {
+      "productId": "PROD-001",
+      "productName": "Laptop",
+      "rfidTag": "RFID-A1B2C3",
+      "quantity": 1
+    }
+  ],
+  "notes": "Item missing from delivery",
+  "reportedBy": "Customer"
+}
+
+Response: 200 OK
+{
+  "success": true,
+  "message": "Missing items reported to factory"
+}
+Notes:
+- Updates verification with missing items
+- Emits Socket.io event: 'missing:report_sent' to factory room
+
+
+GET /api/verification/factory/:factoryId/disputes
+--------------------------------------------------
+Description: Get all disputed/missing item reports for a factory
+Parameters:
+- factoryId: Factory ID
+
+Response: 200 OK
+{
+  "success": true,
+  "message": "Disputes retrieved successfully",
+  "data": [
+    {
+      "verification": {...},
+      "order": {...},
+      "customer": {...}
+    },
+    ...
+  ]
+}
+Notes:
+- Returns all verifications with status 'disputed'
+- Includes order and customer details
+
+
+PATCH /api/verification/:verificationId/resolve
+------------------------------------------------
+Description: Resolve a dispute
+Parameters:
+- verificationId: Verification ID (MongoDB ObjectId)
+
+Request Body:
+{
+  "resolution": "Item will be shipped separately",
+  "notes": "Dispute resolved"
+}
+
+Response: 200 OK
+{
+  "success": true,
+  "message": "Dispute resolved successfully",
+  "data": {...}
+}
+Notes:
+- Marks verification status as 'completed'
+- Updates order status to 'completed'
+
+================================================================================
+ERROR RESPONSES
+================================================================================
+
+All endpoints may return these error responses:
+
+400 Bad Request
+{
+  "success": false,
+  "message": "Validation error",
+  "errors": [
+    {
+      "field": "orderId",
+      "message": "orderId is required"
+    }
+  ]
+}
+
+404 Not Found
+{
+  "success": false,
+  "message": "Order not found"
+}
+
+409 Conflict
+{
+  "success": false,
+  "message": "orderId already exists"
+}
+
+429 Too Many Requests
+{
+  "success": false,
+  "message": "Too many requests from this IP, please try again later."
+}
+
+500 Internal Server Error
+{
+  "success": false,
+  "error": {
+    "message": "Server Error",
+    "stack": "..." // Only in development
+  }
+}
+
+================================================================================
+RATE LIMITING
+================================================================================
+
+- General API: 100 requests per 15 minutes
+- Tracking endpoints: 1000 requests per 15 minutes
+- Verification endpoints: 500 requests per 15 minutes
+
+When rate limit exceeded, returns 429 status with retry-after header.
+
+================================================================================
+WEBSOCKET EVENTS
+================================================================================
+
+Connect to: http://localhost:5000
+
+Client Events (emit):
+- join:order { orderId }
+- leave:order { orderId }
+- join:factory { factoryId }
+- join:customer { customerId }
+- request:location { orderId }
+
+Server Events (listen):
+- order:created { orderId, order }
+- order:status_updated { orderId, status, order }
+- tracking:location_updated { orderId, location }
+- verification:started { orderId, verification }
+- verification:item_scanned { orderId, scannedItem, progress }
+- verification:completed { orderId, result }
+- missing:report_sent { orderId, missingItems }
+
+================================================================================
+NOTES
+================================================================================
+
+1. All timestamps are in ISO 8601 format
+2. Coordinates: latitude (-90 to 90), longitude (-180 to 180)
+3. Order IDs are auto-generated: ORD-YYYYMMDD-XXX
+4. RFID tags must be unique within an order
+5. Order status transitions are handled automatically
+6. Missing items automatically set order status to 'disputed'
+7. All endpoints require Content-Type: application/json for POST/PATCH requests
+
+================================================================================
+END OF DOCUMENTATION
+================================================================================
+

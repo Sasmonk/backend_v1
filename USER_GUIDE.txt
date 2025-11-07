@@ -1,0 +1,279 @@
+================================================================================
+USER GUIDE - IOT SUPPLY CHAIN TRACKING BACKEND
+================================================================================
+
+This guide walks through typical workflows for factory operators, customers, frontend engineers, and hardware (ESP32) engineers using only the backend HTTP and WebSocket APIs.
+
+AUTHENTICATION QUICK START
+----------------------------------
+1. Sign up (one-time per user)
+   - POST /api/auth/signup
+   - Body: { name, email, password, role }
+   - role optional: "factory", "customer", "admin" (default customer)
+   - Response includes JWT token and sanitized user object
+
+2. Sign in
+   - POST /api/auth/login
+   - Body: { email, password }
+   - Response includes JWT token
+
+3. Use the token
+   - Send header `Authorization: Bearer <token>` for protected calls
+   - GET /api/auth/me returns the authenticated profile
+
+Note: Business endpoints remain open for now but can be wrapped with the provided `authenticate` middleware when you are ready to enforce auth.
+
+================================================================================
+1. FACTORY OPERATOR WORKFLOW
+================================================================================
+
+Goal: Dispatch goods from a factory and track shipments in real-time.
+
+Step 1: Get health status (optional)
+------------------------------------
+GET /health
+Verifies the backend is up.
+
+Step 2: Create an order
+-----------------------
+POST /api/orders/create
+Body:
+{
+  "factoryId": "<Factory ObjectId>",
+  "customerId": "<Customer ObjectId>",
+  "items": [
+    {
+      "productId": "PROD-001",
+      "productName": "Laptop",
+      "rfidTag": "RFID-A1B2C3",
+      "quantity": 1,
+      "category": "Electronics"
+    },
+    ...
+  ],
+  "truckId": "TRK-001",
+  "estimatedDelivery": "2025-11-08T18:00:00Z"
+}
+Returns orderId (e.g., ORD-20251107-001). Make sure every item has a unique RFID tag within the order.
+
+Step 3: View orders (filter/paginate)
+-------------------------------------
+GET /api/orders
+Query params: status, factoryId, startDate, page, limit, etc.
+Use this endpoint to power dashboards and lists.
+
+Step 4: Get order detail (includes tracking & verification status)
+------------------------------------------------------------------
+GET /api/orders/{orderId}
+Frontends should call this to display order timelines.
+
+Step 5: Update order status (optional manual override)
+------------------------------------------------------
+PATCH /api/orders/{orderId}/status
+Body: { "status": "dispatched", "notes": "Left warehouse" }
+Valid status values: created, dispatched, in_transit, delivered, verified, completed, disputed, cancelled.
+Tracking updates automatically move status from dispatched -> in_transit.
+Verification start/complete updates status to delivered/completed.
+
+Step 6: Track shipments in real-time
+------------------------------------
+POST /api/tracking/update
+Body:
+{
+  "orderId": "ORD-20251107-001",
+  "truckId": "TRK-001",
+  "latitude": 19.0760,
+  "longitude": 72.8777,
+  "speed": 50,
+  "heading": 90,
+  "accuracy": 10,
+  "batteryLevel": 85,
+  "timestamp": "2025-11-07T10:30:00Z"
+}
+Dispatchers or ESP32 devices call this every few seconds. Web dashboards listen for the Socket.io event 'tracking:location_updated'.
+
+Step 7: Monitor active shipments
+--------------------------------
+GET /api/tracking/active -> All in-transit orders with latest coordinates.
+GET /api/tracking/{orderId}/latest -> Latest point for a single order.
+GET /api/tracking/{orderId}/history -> Historical points.
+GET /api/tracking/{orderId}/route -> GeoJSON route for map display.
+POST /api/tracking/{orderId}/eta -> Compute ETA using location + speed.
+
+================================================================================
+2. CUSTOMER WORKFLOW (DELIVERY VERIFICATION)
+================================================================================
+
+Goal: Verify delivered items using RFID and report discrepancies.
+
+Step 1: View assigned orders
+----------------------------
+GET /api/orders?customerId=<Customer ObjectId>
+Customers can filter by status (delivered, disputed, etc.).
+
+Step 2: Start verification when delivery arrives
+------------------------------------------------
+POST /api/verification/start
+Body: { "orderId": "ORD-20251107-001", "verifiedBy": "John Doe" }
+This copies expected items into the verification record and sets order status to delivered.
+Socket.io event: 'verification:started'.
+
+Step 3: Scan each RFID tag as items are checked
+-----------------------------------------------
+POST /api/verification/scan
+Body:
+{
+  "orderId": "ORD-20251107-001",
+  "rfidTag": "RFID-A1B2C3",
+  "latitude": 17.3850,
+  "longitude": 78.4867
+}
+Each successful scan emits 'verification:item_scanned' with progress.
+Duplicate scans are rejected with a 400 error.
+Unexpected tags are recorded as extraItems.
+
+Step 4: Complete verification
+-----------------------------
+POST /api/verification/complete
+Body: { "orderId": "ORD-20251107-001", "notes": "All items received" }
+- If every expected item was scanned -> order status becomes "completed".
+- If any items are missing -> order status becomes "disputed" and missingItems array is populated.
+Socket.io event: 'verification:completed'.
+
+Step 5: Report missing items (if disputes remain)
+-------------------------------------------------
+POST /api/verification/{orderId}/report-missing
+Body:
+{
+  "missingItems": ["PROD-001", ...],
+  "notes": "Product damaged",
+  "reportedBy": "John Doe"
+}
+Socket.io event to factory: 'missing:report_sent'.
+
+Step 6: Check verification status anytime
+-----------------------------------------
+GET /api/verification/{orderId}
+Returns scanned items, missing items, progress percentage, timestamps.
+
+================================================================================
+3. ESP32 / HARDWARE ENGINEER WORKFLOW
+================================================================================
+
+Goal: Send GPS and RFID data from an ESP32 or similar microcontroller.
+
+A) GPS Tracking Loop
+--------------------
+1. Read GPS coordinates.
+2. POST /api/tracking/update with current location and metadata.
+3. Repeat every 5 seconds (or appropriate interval).
+
+B) RFID Scanning
+----------------
+1. When RFID reader senses a tag, send POST /api/verification/scan.
+2. De-bounce in hardware or on server to avoid duplicates.
+
+Tip: Use the existing ESP32 simulator (npm run simulator) as a reference implementation.
+
+================================================================================
+4. FRONTEND ENGINEER CHECKLIST
+================================================================================
+
+Required backend interactions for UI screens:
+
+Dashboard (Factory)
+-------------------
+- GET /api/orders?status=in_transit (list)
+- GET /api/tracking/active (map pins)
+- Socket.io: join factory room(s) and listen for 'order:created', 'order:status_updated', 'tracking:location_updated'
+
+Order Detail View
+-----------------
+- GET /api/orders/{orderId}
+- GET /api/tracking/{orderId}/route (for map)
+- GET /api/verifications/{orderId} (if verification already started)
+- Socket.io: join order room (join:order) for real-time updates
+
+Create Order Form
+-----------------
+- POST /api/orders/create
+- After success, optionally redirect to detail view.
+
+Verification UI (Customer)
+--------------------------
+- POST /api/verification/start when customer clicks "begin verification"
+- For each RFID scan, call POST /api/verification/scan and update progress bar with response
+- After scanning all items, POST /api/verification/complete
+- GET /api/verification/{orderId} for summary view
+
+Dispute Handling
+----------------
+- Customer: POST /api/verification/{orderId}/report-missing
+- Factory: GET /api/verification/factory/{factoryId}/disputes to review issues
+- Factory resolves: PATCH /api/verification/{verificationId}/resolve
+
+================================================================================
+5. STATUS TRANSITIONS (BACKEND LOGIC)
+================================================================================
+
+Initial order status: "created"
+- Order creation -> status = created
+- Manual status update -> use PATCH endpoint
+- First tracking update after dispatch -> status automatically moves to "in_transit"
+- Verification start -> sets status to "delivered"
+- Verification complete
+  • No missing items -> status = "completed"
+  • Missing items -> status = "disputed"
+- Resolving dispute -> PATCH /api/verification/{verificationId}/resolve sets status to completed
+
+================================================================================
+6. WEBSOCKET ROOMS & EVENTS
+================================================================================
+
+Rooms
+-----
+- order:{orderId}
+- factory:{factoryId}
+- customer:{customerId}
+
+Events emitted by server
+------------------------
+- 'order:created' (to factory room)
+- 'order:status_updated' (order room)
+- 'tracking:location_updated' (order room)
+- 'verification:started' (order room)
+- 'verification:item_scanned' (order room)
+- 'verification:completed' (order + factory rooms)
+- 'missing:report_sent' (factory room)
+
+Frontend Usage Example (Socket.io client)
+----------------------------------------
+const socket = io('http://localhost:5000');
+socket.emit('join:order', 'ORD-20251107-001');
+socket.on('tracking:location_updated', updateMap);
+socket.on('verification:item_scanned', updateProgress);
+
+================================================================================
+7. ERROR HANDLING
+================================================================================
+
+Common HTTP statuses:
+- 400 Bad Request (validation failure, duplicate RFID scan)
+- 404 Not Found (order/tracking/verification not found)
+- 409 Conflict (duplicate orderId)
+- 429 Too Many Requests (rate limit exceeded)
+- 500 Server Error
+
+Always check the "message" field in error responses for user-friendly notifications.
+
+================================================================================
+8. SUMMARY
+================================================================================
+
+- Backend endpoints cover end-to-end factory dispatch, GPS tracking, and RFID verification.
+- Frontend teams should map UI screens to the endpoints listed above.
+- Hardware teams focus on posting to /api/tracking/update and /api/verification/scan.
+- Authentication is not yet implemented; add JWT or session management before production.
+- Use Socket.io rooms/events for real-time UI updates.
+
+================================================================================
